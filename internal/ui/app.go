@@ -131,6 +131,7 @@ type connectedMsg struct {
 
 // reply is buffered so answering never blocks the update loop.
 type hostKeyPromptMsg struct {
+	seq                        int
 	host, keyType, fingerprint string
 	reply                      chan bool
 }
@@ -586,8 +587,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a.handleDeleteFavorite(msg)
 
 	case hostKeyPromptMsg:
-		a.hostKey = &msg
-		return a, nil
+		return a.handleHostKeyPrompt(msg)
 
 	case transfer.ConflictMsg:
 		a.conflicts = append(a.conflicts, msg)
@@ -1020,6 +1020,8 @@ func (a App) handleConnect(msg ConnectMsg) (App, tea.Cmd) {
 		a.protoLog = &shared.LineBuffer{}
 		logger = a.protoLog
 	}
+	a.connectSeq++
+	seq := a.connectSeq
 	c := client.New(msg.Protocol, logger)
 	if s, ok := c.(interface{ SetMaxConnections(int) }); ok {
 		limit, _ := a.cfg.TransferLimit()
@@ -1040,7 +1042,7 @@ func (a App) handleConnect(msg ConnectMsg) (App, tea.Cmd) {
 		program := a.program
 		s.SetHostKeyPrompt(func(host, keyType, fingerprint string) bool {
 			reply := make(chan bool, 1)
-			program().Send(hostKeyPromptMsg{host: host, keyType: keyType, fingerprint: fingerprint, reply: reply})
+			program().Send(hostKeyPromptMsg{seq: seq, host: host, keyType: keyType, fingerprint: fingerprint, reply: reply})
 			return <-reply
 		})
 	}
@@ -1048,8 +1050,6 @@ func (a App) handleConnect(msg ConnectMsg) (App, tea.Cmd) {
 
 	a.connecting = true
 	a.connectStart = time.Now()
-	a.connectSeq++
-	seq := a.connectSeq
 	a.connProtocol = msg.Protocol
 	a.log = a.log.Add("Connecting to "+addr+" over "+msg.Protocol.String(), LogInfo)
 	if msg.Protocol == client.FTP {
@@ -1135,6 +1135,17 @@ func (a App) handleSession(msg sessionMsg) (App, tea.Cmd) {
 	a = a.closeConnection()
 	a.log = a.log.Add("Connection to "+addr+" lost and could not be reopened: "+msg.err.Error()+". Press Enter to reconnect", LogError)
 	a.focus = focusConnectionBar
+	return a, nil
+}
+
+func (a App) handleHostKeyPrompt(msg hostKeyPromptMsg) (App, tea.Cmd) {
+	if msg.seq != a.connectSeq {
+		// Unanswered, it would hold the abandoned handshake open for good.
+		msg.reply <- false
+		return a, nil
+	}
+
+	a.hostKey = &msg
 	return a, nil
 }
 
