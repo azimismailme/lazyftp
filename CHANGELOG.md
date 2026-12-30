@@ -11,6 +11,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The text on the colored pills in the top and bottom bars (`SFTP`, the version, `3 MARKED`, `OFFLINE`) was hard to read on some colors, such as the yellow of the marked count. It is now near black or near white, whichever contrasts more with the pill.
 - On a light terminal, the log lines written at startup kept the dark theme's colors and looked faded, because the terminal reports its background after they are drawn. The Log is now drawn again when the colors change.
+- Over SFTP, the question about an unknown host still appeared after `Esc` had abandoned the connection, and could replace the question of a newer attempt, which then stayed on "connecting". The question of an abandoned attempt is now rejected without being shown. ([#142](https://github.com/MawCeron/lazyftp/issues/142))
 
 ## [0.5.1] - 2026-12-22
 

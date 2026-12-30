@@ -3,6 +3,8 @@ package ui
 import (
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 func pendingHostKey() *hostKeyPromptMsg {
@@ -56,5 +58,49 @@ func TestTheHostKeyQuestionStillShowsOverThePanels(t *testing.T) {
 
 	if got := a.render(); !strings.Contains(got, "Unknown Host") {
 		t.Errorf("a question raised while a panel has the focus is not drawn:\n%s", got)
+	}
+}
+
+func TestAnAbandonedAttemptCannotAskAboutTheHostKey(t *testing.T) {
+	a := connecting()
+
+	m, _ := a.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	late := pendingHostKey()
+	late.seq = 1
+	m, _ = m.(App).Update(*late)
+
+	if m.(App).hostKey != nil {
+		t.Error("the question of an abandoned attempt is on screen")
+	}
+	assertRejected(t, late)
+}
+
+func TestAStaleHostKeyQuestionDoesNotReplaceTheCurrentOne(t *testing.T) {
+	a := connecting()
+	a.connectSeq = 2
+
+	current, stale := pendingHostKey(), pendingHostKey()
+	current.seq, stale.seq = 2, 1
+	m, _ := a.Update(*current)
+	m, _ = m.(App).Update(*stale)
+
+	if got := m.(App).hostKey; got == nil || got.reply != current.reply {
+		t.Error("the current attempt's question was replaced")
+	}
+	assertRejected(t, stale)
+	if len(current.reply) != 0 {
+		t.Error("the current attempt's question was answered without the user")
+	}
+}
+
+func assertRejected(t *testing.T, m *hostKeyPromptMsg) {
+	t.Helper()
+	select {
+	case trusted := <-m.reply:
+		if trusted {
+			t.Error("the host key was trusted")
+		}
+	default:
+		t.Error("the question was never answered, so its handshake stays blocked")
 	}
 }
